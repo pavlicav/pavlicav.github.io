@@ -43,9 +43,10 @@
             <label>Time of day <select id="band"><option value="">All day</option></select></label>
           </div>
           <div class="tabs" role="tablist" id="delay-tabs">
-            <button role="tab" aria-selected="true" data-list="lose">Lose the most</button>
-            <button role="tab" aria-selected="false" data-list="gain">Make up the most</button>
-            <button role="tab" aria-selected="false" data-list="stand">Longest waits</button>
+            <button role="tab" aria-selected="true" data-list="lose">Lose most</button>
+            <button role="tab" aria-selected="false" data-list="gain">Make up most</button>
+            <button role="tab" aria-selected="false" data-list="stand">Waits</button>
+            <button role="tab" aria-selected="false" data-list="slow">Slowest</button>
           </div>
           <ol class="rows" id="delay-rows"></ol>
         </div>
@@ -91,7 +92,7 @@
             <button role="tab" aria-selected="false" data-list="worst">Worst subdivisions</button>
           </div>
           <div class="only" id="owner-show" hidden>
-            <label>Show <select id="owner-measure"><option value="minutes">Minutes per train</option><option value="rate">Minutes per 100 miles</option></select></label>
+            <label>Show <select id="owner-measure"><option value="minutes">Minutes per train</option><option value="rate">Minutes per 100 miles</option><option value="mph">Real speed</option></select></label>
           </div>
           <h3 class="unit" id="owner-unit">Minutes lost per 100 miles</h3>
           <ol class="rows" id="owner-rows"></ol>

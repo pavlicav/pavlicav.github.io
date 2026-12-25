@@ -22,8 +22,8 @@ window.STILL = (() => {
   };
   function each(all, f, act) { // Every row of the delay map that the filters let through.
     const wanted = picker(all, f), band = f.band ? +f.band : null;
-    for (const { month, delay: [piece, way, when, route, trains, minutes, often, lost] } of chosen(all, f))
-      for (let i = 0; i < piece.length; i++) if ((band === null || when[i] === band) && wanted(route[i])) act(piece[i], way[i], when[i], route[i], trains[i], minutes[i], often[i], lost[i], month);
+    for (const { month, delay: [piece, way, when, route, trains, minutes, often, lost, took] } of chosen(all, f))
+      for (let i = 0; i < piece.length; i++) if ((band === null || when[i] === band) && wanted(route[i])) act(piece[i], way[i], when[i], route[i], trains[i], minutes[i], often[i], lost[i], took[i], month);
   }
   function runs(all, f, act) { // Finished runs, added up by train number and month.
     const { network } = all, name = f.route && network.routes.find(r => r[0] === +f.route);
@@ -39,22 +39,22 @@ window.STILL = (() => {
     owners: () => file("owners"),
     delays(all, f) {
       const sums = new Map();
-      each(all, f, (piece, way, when, route, n, m, o, l) => add(sums, piece * 3 + way + 1, n, m, o, l));
-      return [...sums].sort((a, b) => a[0] - b[0]).map(([k, [n, m, o, l]]) => [Math.floor(k / 3), k % 3 - 1, n, m / 10, o, l / 10]);
+      each(all, f, (piece, way, when, route, n, m, o, l, t) => add(sums, piece * 3 + way + 1, n, m, o, l, t));
+      return [...sums].sort((a, b) => a[0] - b[0]).map(([k, [n, m, o, l, t]]) => [Math.floor(k / 3), k % 3 - 1, n, m / 10, o, l / 10, t]);
     },
     place(all, f) {
       const id = +(f.station || f.piece), names = new Map(all.network.routes.map(r => [r[0], r[1]])), out = [];
       for (const side of f.station ? [0] : [1, -1]) {
         const months = new Map(), bands = new Map(), routes = new Map();
-        each(all, f, (piece, way, when, route, n, m, o, l, month) => { if (piece === id && way === side) { add(months, month, n, m, o); add(bands, when, n, m, o); add(routes, names.get(route), n, m, o); } });
-        const list = (map, order) => [...map].sort((a, b) => order(a[0], b[0])).map(([k, [n, m, o]]) => [k, n, m / 10, o]);
+        each(all, f, (piece, way, when, route, n, m, o, l, t, month) => { if (piece === id && way === side) { add(months, month, n, m, o, t); add(bands, when, n, m, o, t); add(routes, names.get(route), n, m, o, t); } });
+        const list = (map, order) => [...map].sort((a, b) => order(a[0], b[0])).map(([k, [n, m, o, t]]) => [k, n, m / 10, o, t]);
         out.push({ way: side, months: list(months, byText), bands: list(bands, (a, b) => a - b), routes: list(routes, byText).sort((a, b) => b[1] - a[1]).slice(0, 12) });
       }
       return out;
     },
     async owner(all, f) {
       const { main, miles } = await file("owners"), names = new Map(all.network.routes.map(r => [r[0], r[1]])), months = new Map(), routes = new Map();
-      each(all, f, (piece, way, when, route, n, m, o, l, month) => {
+      each(all, f, (piece, way, when, route, n, m, o, l, t, month) => {
         if (!way || main[piece] === null) return;
         const here = main[piece] === f.owner, run = n * miles[piece];
         if (here) add(months, month, run, l);
