@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amtrak delays</title>
+<meta name="description" content="Where Amtrak trains lose time, on whose track, and which trains are the latest.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23141416'/%3E%3Cpath d='M10 7h12a3 3 0 0 1 3 3v9a4 4 0 0 1-4 4H11a4 4 0 0 1-4-4v-9a3 3 0 0 1 3-3zm0 4v5h12v-5zM11 23l-3 4m13-4 3 4' fill='none' stroke='%23fcfbf8' stroke-width='2.4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <a class="home" href="/">Home</a>
+    <h1>Amtrak delays</h1>
+    <p class="state">Updated December 25, 2026</p>
+  </header>
+
+  <main>
+    <section aria-labelledby="history-title">
+      <div class="head">
+        <h2 id="history-title">Where trains lose time</h2>
+        <p class="lead" id="history-lead"></p>
+      </div>
+      <form class="filters" id="filters">
+        <label>Period <select name="period"></select></label>
+        <label>Time of year <select name="season">
+          <option value="">All year</option><option value="12,1,2">Winter</option><option value="3,4,5">Spring</option>
+          <option value="6,7,8">Summer</option><option value="9,10,11">Fall</option></select></label>
+        <label>Trains <select name="who"></select></label>
+      </form>
+      <div class="pair">
+        <div class="map" id="delay-map">
+          <canvas tabindex="0" role="img" aria-label="Map of minutes lost or made up per train on each piece of track. The list beside it has the same numbers."></canvas>
+          <div class="legend" id="delay-legend"></div>
+        </div>
+        <div class="side">
+          <div class="only">
+            <label>Show <select id="measure">
+              <option value="each">Minutes per train</option>
+              <option value="miles">Minutes per train, per 100 miles</option>
+              <option value="often">Trains losing 5 minutes or more</option></select></label>
+            <label>Time of day <select id="band"><option value="">All day</option></select></label>
+          </div>
+          <div class="tabs" role="tablist" id="delay-tabs">
+            <button role="tab" aria-selected="true" data-list="lose">Lose the most</button>
+            <button role="tab" aria-selected="false" data-list="gain">Make up the most</button>
+            <button role="tab" aria-selected="false" data-list="stand">Longest waits</button>
+          </div>
+          <ol class="rows" id="delay-rows"></ol>
+        </div>
+      </div>
+      <p class="note" id="delay-note"></p>
+      <div class="stretch" id="stretch" hidden></div>
+    </section>
+
+    <section aria-labelledby="board-title">
+      <div class="head">
+        <h2 id="board-title">Most and least delayed trains</h2>
+        <p class="lead" id="board-lead"></p>
+      </div>
+      <div class="boards">
+        <div><h3>Most delayed</h3><table id="board-worst"></table></div>
+        <div><h3>Least delayed</h3><table id="board-best"></table></div>
+      </div>
+      <h3 class="chart-title">Average minutes late at the last stop, by month</h3>
+      <div class="chart" id="trend"></div>
+    </section>
+
+    <section aria-labelledby="owner-title">
+      <div class="head">
+        <h2 id="owner-title">Who owns the track, and where trains lose time on it</h2>
+        <p class="lead" id="owner-lead"></p>
+      </div>
+      <form class="filters" id="owner-filters">
+        <label>Period <select name="period"></select></label>
+        <label>Time of year <select name="season">
+          <option value="">All year</option><option value="12,1,2">Winter</option><option value="3,4,5">Spring</option>
+          <option value="6,7,8">Summer</option><option value="9,10,11">Fall</option></select></label>
+        <label>Trains <select name="who"></select></label>
+      </form>
+      <div class="pair">
+        <div class="map" id="owner-map">
+          <canvas tabindex="0" role="img" aria-label="Map of the track. The color says who owns it, the thickness how many minutes trains lose there. The lists beside it have the same numbers."></canvas>
+          <div class="legend" id="owner-legend"></div>
+        </div>
+        <div class="side">
+          <div class="tabs" role="tablist" id="owner-tabs">
+            <button role="tab" aria-selected="true" data-list="large">Largest owners</button>
+            <button role="tab" aria-selected="false" data-list="all">All</button>
+            <button role="tab" aria-selected="false" data-list="worst">Worst stretches</button>
+          </div>
+          <h3 class="unit">Minutes lost per 100 miles</h3>
+          <ol class="rows" id="owner-rows"></ol>
+        </div>
+      </div>
+      <p class="note" id="owner-note"></p>
+      <div class="stretch" id="owner-stretch" hidden></div>
+    </section>
+  </main>
+
+  <footer class="foot" id="foot"></footer>
+</div>
+
+<div class="tip" id="tip" hidden></div>
+<script src="map.js"></script>
+<script src="still.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
