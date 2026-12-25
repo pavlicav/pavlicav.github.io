@@ -102,6 +102,10 @@ h3 { font-size: 15px; font-weight: 650; }
 .rows .n i, td i.key { display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; }
 .unit { padding: 12px 16px 2px; font-size: 13px; font-weight: 500; color: var(--ink-2); }
 #owner-rows button { padding: 6px 16px; }
+.rows .spread { position: relative; grid-column: 1 / -1; height: 16px; margin: 2px 9px 2px 0; background: linear-gradient(var(--line), var(--line)) 0 50% / 100% 1px no-repeat; }
+.rows .spread i, .rows .spread b { position: absolute; top: 50%; transform: translate(-50%, -50%); }
+.rows .spread i { border-radius: 50%; opacity: .5; }
+.rows .spread b { width: 3px; height: 16px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--land); }
 .rows .bar { grid-column: 1 / -1; height: 6px; margin: 3px 0 2px; border-radius: 0 3px 3px 0; }
 .empty { padding: 18px 16px; color: var(--ink-2); }
 

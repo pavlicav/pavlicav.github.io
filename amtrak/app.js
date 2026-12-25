@@ -232,7 +232,7 @@ const delayMap = new RailMap($("delay-map"), {
     if (!hit.way) return tip(e, net.name[hit.id], waitText(waits.get(hit.id)));
     const { from, to, miles } = net.piece.get(hit.id);
     const line = way => { const r = delays.find(r => r.id === hit.id && r.way === way); return r ? `Toward ${heading(hit.id, way)[1]}: ${measure().text(measure().of(r))}, ${count(r.trains, "train")}` : null; };
-    tip(e, `${from === to ? from : `${from} to ${to}`}, ${miles < 1 ? "under a mile" : count(Math.round(miles), "mile")}`, line(1), line(-1));
+    tip(e, `${from === to ? from : `${from} to ${to}`}, ${miles < 1 ? "under a mile" : count(Math.round(miles), "mile")}`, whoHas(hit.id), line(1), line(-1));
   },
 });
 const same = (x, y) => !!x && !!y && x.id === y.id && !x.way === !y.way;
@@ -281,6 +281,7 @@ async function loadDelays() {
     }
     few = f.days ? 3 : 10;
     showDelays();
+    if (!own) loadTrack().then(showDelays, () => {}); // Whose track it is can come a moment later.
     if (picked) pick(picked, true);
   } catch (error) { $("history-lead").textContent = "The archive could not be read: " + error.message; }
   $("delay-map").classList.remove("busy"); $("delay-rows").classList.remove("busy");
@@ -306,7 +307,8 @@ function showDelays() {
     key.style.background = `var(${stand ? waitColor(v) : color(v)})`;
     const b = el("button", { type: "button", className: same(r, picked) && (stand || r.way === picked.way) ? "picked" : "", onclick: () => pick(r), onpointerenter: () => { over = r; delayMap.draw(); }, onpointerleave: () => { over = null; delayMap.draw(); } },
       el("span", { className: "a", textContent: stand ? net.name[r.id] : inWords(r.id, r.way) }), el("span", { className: "n" }, key, stand ? `${signed(v)} min` : m.text(v)),
-      el("span", { className: "b", textContent: stand ? count(r.trains, "train") : `${count(r.trains, "train")}, ${Math.round(r.miles)} miles. ${Math.round(100 * r.often / r.trains)}% lost 5 min or more` }));
+      stand ? null : el("span", { className: "b", textContent: whoHas(r.id) }),
+      el("span", { className: "b", textContent: stand ? count(r.trains, "train") : `${count(r.trains, "train")}, ${Math.round(100 * r.often / r.trains)}% lost 5 min or more` }));
     return el("li", {}, b);
   }));
   if (!rows.length) $("delay-rows").replaceChildren(el("li", { className: "empty", textContent: "No trains match these filters." }));
@@ -326,6 +328,7 @@ async function pick({ id, way }, quiet) {
     const { from, to, miles } = net.piece.get(id) || {}, title = !way ? `Waiting at ${net.name[id]}` : from === to ? from : `${from} to ${to}, ${Math.round(miles)} miles`;
     const each = ways.flatMap(w => w.months.filter(m => m[1] >= 3).map(m => m[2] / m[1])), range = [Math.min(0, ...each), Math.max(0, ...each)];
     box.replaceChildren(el("header", {}, el("h3", { textContent: title }), el("button", { className: "plain", type: "button", textContent: "Close", onclick: () => { picked = null; box.hidden = true; delayMap.draw(); } })),
+      ...(way && whoHas(id) ? [el("p", { className: "lead", textContent: whoHas(id) })] : []),
       el("div", { className: "ways" }, ...ways.map(w => {
         const trains = w.months.reduce((s, m) => s + m[1], 0), minutes = w.months.reduce((s, m) => s + m[2], 0), often = w.months.reduce((s, m) => s + m[3], 0);
         const table = el("table", {}, el("tr", {}, el("th", { textContent: "Route" }), el("th", { className: "r", textContent: "Trains" }), el("th", { className: "r", textContent: "Minutes each" })),
@@ -365,10 +368,19 @@ function columns(points, [least, most], plus = "+") {
 /* -------------------------------------------------------------------------- who owns the track */
 
 /* What each owner's track costs a train: minutes lost per 100 miles. Made-up minutes are left out here, see delays.py. */
-let own = null, held = new Map(), active = new Set(), ownOver = null, ownPicked = null, ownAsked = 0, ownList = "large", ownSpot = null, ways = new Map();
+let own = null, held = new Map(), active = new Set(), ownOver = null, ownPicked = null, ownAsked = 0, ownList = "large", ownPart = null, ways = new Map(), divisions = [];
 const SHORT = 15; // Miles of track. Shorter ones, mostly station approaches, are on the map but not in the list. Amtrak draws the same line.
 const ownInk = key => { const kind = own.owners[key]?.kind; return kind === "amtrak" ? "--ink" : kind === "freight" ? `--own-${key}` : kind === "public" ? "--own-public" : "--own-other"; };
 const ownName = key => own.owners[key]?.name || key;
+let owning = null;
+const loadTrack = () => owning ||= get("owners").then(raw => {
+  own = { ...raw, lines: raw.lines.map(([key, piece, line]) => { const points = []; for (let i = 0; i < line.length; i += 2) points.push(...Albers(line[i], line[i + 1])); return { key, piece, line: points }; }) };
+}).catch(error => { owning = null; throw error; });
+function whoHas(id) { // "Union Pacific, Glidden Subdivision"
+  if (!own) return "";
+  const key = own.main[id], part = own.subs[own.sub[id]];
+  return key ? ownName(key) + (part && part[0] === key && part[1] ? `, ${part[1]}` : "") : [...new Set(own.lines.filter(s => s.piece === id).map(s => ownName(s.key)))].join(" and ");
+}
 const per100 = h => h.lost / h.run * 100;
 const run = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)} million` : n >= 1e4 ? `${Math.round(n / 1e3)},000` : Math.round(n).toLocaleString("en-US");
 
@@ -445,14 +457,14 @@ function band(g, dots, from, to) { // One owner's part of a chain, as an outline
   }
   g.beginPath(); for (const [x, y] of left) g.lineTo(x, y); for (const [x, y] of right.reverse()) g.lineTo(x, y); g.closePath();
 }
-const byOwner = (dots, act) => { for (let i = 1, from = 0; i <= dots.length; i++) if (i === dots.length || dots[i].key !== dots[from].key) { act(dots[from].key, from, Math.min(i, dots.length - 1)); from = i; } };
+const byOwner = (dots, act, of = d => d.key) => { for (let i = 1, from = 0; i <= dots.length; i++) if (i === dots.length || of(dots[i]) !== of(dots[from])) { act(dots[from].key, from, Math.min(i, dots.length - 1)); from = i; } };
 
 const mixed = (a, b, k) => { const [p, q] = [a, b].map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))); return `rgb(${p.map((v, i) => Math.round(v * k + q[i] * (1 - k)))})`; };
 
 function names(g, map, ink, dots, lit, near) { // Each owner's name beside its line, where that runs alone.
   const spots = new Map(), floor = map.h - ($("owner-legend").offsetHeight + 16), wall = $("owner-legend").offsetWidth + 16;
   dots.forEach((d, i) => {
-    if (i % 4 || lit && d.key !== lit || d.x < 20 || d.y < 60 || d.x > map.w - 20 || d.y > map.h - 20) return;
+    if (i % 4 || lit && d.key !== lit || ownPart && !ownPart.has(d.id) || d.x < 20 || d.y < 60 || d.x > map.w - 20 || d.y > map.h - 20) return;
     if (!spots.has(d.key)) spots.set(d.key, []);
     spots.get(d.key).push(d);
   });
@@ -460,7 +472,7 @@ function names(g, map, ink, dots, lit, near) { // Each owner's name beside its l
   const taken = [[0, floor, wall, map.h]];
   const beside = (x, y) => { let best = null, far = 1e9; for (const d of dots) { const m = Math.hypot(d.x - x, (d.y - y) * 1.6) - d.r; if (m < far) { far = m; best = d.key; } } return best; };
   for (const [key, all] of [...spots].sort((a, b) => a[1].length - b[1].length)) {
-    if (!near && !lit && !["freight", "amtrak"].includes(own.owners[key]?.kind) || own.owners[key].miles < 5) continue;
+    if (!near && !lit && !ownPart && !["freight", "amtrak"].includes(own.owners[key]?.kind) || own.owners[key].miles < 5) continue;
     const text = ownName(key), w = g.measureText(text).width, put = [];
     const rated = all.filter(s => dots.reduce((n, d) => n + (d.key === key && Math.abs(d.x - s.x) < 45 && Math.abs(d.y - s.y) < 45), 0) > 5)
       .map(s => [dots.reduce((n, d) => n + (d.key !== key && Math.abs(d.x - s.x) < 70 && Math.abs(d.y - s.y) < 40), 0), s]).sort((a, b) => a[0] - b[0]);
@@ -482,20 +494,18 @@ function names(g, map, ink, dots, lit, near) { // Each owner's name beside its l
 const ownerMap = new RailMap($("owner-map"), {
   draw(g, map, ink) {
     if (!own) return;
-    const lit = ownSpot ? null : ownOver?.key || ownPicked, near = map.scale > map.base * 2.4, land = ink("--land"), all = bands(map), quiet = mixed(ink("--rail"), land, .45);
+    const lit = ownPart ? null : ownOver?.key || ownPicked, near = map.scale > map.base * 2.4, land = ink("--land"), all = bands(map), quiet = mixed(ink("--rail"), land, .45);
     g.lineJoin = g.lineCap = "round"; g.strokeStyle = ink("--states"); g.lineWidth = 1.5;
     for (const s of own.lines) if (!active.has(s.piece)) { map.path(s.line); g.stroke(); }
     const paint = (dots, key, from, to, color) => { band(g, dots, from, to); g.fillStyle = color; g.fill(); g.beginPath(); for (let i = from; i <= to; i++) g.lineTo(dots[i].x, dots[i].y); g.strokeStyle = color; g.lineWidth = 1.8; g.stroke(); };
     // The slow ones first, so that a thin line crossing a thick one stays in sight.
-    const parts = []; for (const dots of all) byOwner(dots, (key, from, to) => parts.push({ dots, key, from, to, most: Math.max(...dots.slice(from, to + 1).map(d => d.r)), on: !lit || key === lit }));
+    const parts = []; for (const dots of all) byOwner(dots, (key, from, to) => parts.push({ dots, key, from, to, most: Math.max(...dots.slice(from, to + 1).map(d => d.r)), on: ownPart ? ownPart.has(dots[from].id) : !lit || key === lit }), ownPart ? d => d.key + ownPart.has(d.id) : undefined);
     parts.sort((a, b) => a.on - b.on || b.most - a.most);
     for (const p of parts) paint(p.dots, p.key, p.from, p.to, p.on ? ink(ownInk(p.key)) : quiet);
-    if (ownSpot) { // The stretch pointed at in the list: a ring around it, never too small to see.
-      const here = all.flat().filter(d => d.id === ownSpot), xs = here.map(d => d.x), ys = here.map(d => d.y);
-      if (here.length) {
-        const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)], r = Math.max(15, Math.hypot(x1 - x0, y1 - y0) / 2 + Math.max(...here.map(d => d.r)) + 5);
-        for (const [color, width] of [[land, 6], [ink("--ink"), 2.5]]) { g.beginPath(); g.arc((x0 + x1) / 2, (y0 + y1) / 2, r, 0, 7); g.strokeStyle = color; g.lineWidth = width; g.stroke(); }
-      }
+    if (ownPart) { // Pointed at in the list. A ring around it if it is too short to see.
+      const here = all.flat().filter(d => ownPart.has(d.id)), xs = here.map(d => d.x), ys = here.map(d => d.y);
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)], size = Math.hypot(x1 - x0, y1 - y0);
+      if (here.length && size < 36) for (const [color, width] of [[land, 6], [ink("--ink"), 2.5]]) { g.beginPath(); g.arc((x0 + x1) / 2, (y0 + y1) / 2, Math.max(15, size / 2 + Math.max(...here.map(d => d.r)) + 5), 0, 7); g.strokeStyle = color; g.lineWidth = width; g.stroke(); }
     }
     names(g, map, ink, all.flatMap(dots => { const every = Math.max(1, Math.round(8 / (Math.hypot(dots[1].tx - dots[0].tx, dots[1].ty - dots[0].ty) || 2))); return dots.filter((_, i) => i % every === 0); }).filter(d => d.x > -60 && d.y > -60 && d.x < map.w + 60 && d.y < map.h + 60), lit, near);
     thickness(map);
@@ -513,7 +523,7 @@ const ownerMap = new RailMap($("owner-map"), {
     const value = (lost, n) => miles < LISTED ? `${(lost / n).toFixed(1)} min per train` : (lost / n / miles * 100).toFixed(1);
     tip(e, ownName(s.key), from === to ? from : `${from} to ${to}`, miles < LISTED ? `${value(lost, n)} lost here` : `${value(lost, n)} min lost per 100 miles here`,
       from !== to && both[0]?.n && both[1]?.n ? `Toward ${to} ${value(both[0].lost, both[0].n)}, toward ${from} ${value(both[1].lost, both[1].n)}` : null,
-      h ? `All its track: ${per100(h).toFixed(1)}` : null, own.main[s.piece] === null ? "Two owners meet on this piece, so it counts for neither" : null);
+      ...(() => { const d = divisions.find(d => d.ids.has(s.piece)); return d && d.key === s.key && d.name ? [`All of the ${d.name}: ${d.rate.toFixed(1)}`] : []; })(), h ? `All of ${ownName(s.key)}: ${per100(h).toFixed(1)}` : null, own.main[s.piece] === null ? "Two owners meet on this piece, so it counts for neither" : null);
   },
 });
 
@@ -534,10 +544,9 @@ async function loadOwners() {
   const mine = ++ownAsked, f = filters("owner-filters");
   $("owner-map").classList.add("busy"); $("owner-rows").classList.add("busy");
   try {
-    const [raw, rows] = await Promise.all([own || get("owners"), get("delays", f)]);
+    const [rows] = await Promise.all([get("delays", f), loadTrack()]);
     if (mine !== ownAsked) return;
-    if (!own) own = { ...raw, lines: raw.lines.map(([key, piece, line]) => { const points = []; for (let i = 0; i < line.length; i += 2) points.push(...Albers(line[i], line[i + 1])); return { key, piece, line: points }; }) };
-    held = new Map(); active = new Set(); ways = new Map(); slow = new Map(); ownSpot = null;
+    held = new Map(); active = new Set(); ways = new Map(); slow = new Map(); ownPart = null;
     const seen = new Set(), least = f.days ? 3 : 10, trains = new Map();
     for (const [id, way, n] of rows) if (way) trains.set(id, (trains.get(id) || 0) + n);
     for (const [id, way, n, , , lost] of rows) {
@@ -551,48 +560,80 @@ async function loadOwners() {
       h.run += n * miles; h.lost += lost; h.places.push({ id, way, n, lost, miles });
     }
     for (const id of active) { const both = [1, -1].map(way => ways.get(`${id} ${way}`)).filter(Boolean); slow.set(id, both.reduce((t, w) => t + w.lost, 0) / trains.get(id) / Math.max(BRIEF, net.piece.get(id).miles) * 100); }
-    chain(); showOwners();
+    divide(least); chain(); showOwners();
     if (ownPicked) held.has(ownPicked) ? pickOwner(ownPicked, true) : pickOwner(null);
   } catch (error) { $("owner-lead").textContent = "The owners could not be read: " + error.message; }
   $("owner-map").classList.remove("busy"); $("owner-rows").classList.remove("busy");
+}
+
+/* Subdivisions: what a train running all of one loses, per 100 miles. Every piece counts by its length, not by its trains,
+   or the last busy mile into a terminal would speak for the whole line. */
+function divide(least) {
+  const by = new Map();
+  for (const id of active) {
+    const number = own.sub[id], { miles, line, from, to } = net.piece.get(id);
+    if (number === null) continue;
+    if (!by.has(number)) by.set(number, { key: own.subs[number][0], name: own.subs[number][1], miles: 0, sum: 0, run: 0, ids: new Set(), ends: [] });
+    const d = by.get(number), both = [1, -1].map(way => ways.get(`${id} ${way}`)).filter(Boolean), n = both.reduce((t, w) => t + w.n, 0);
+    d.miles += miles; d.sum += both.reduce((t, w) => t + w.lost, 0) / n; d.run += n * miles; d.ids.add(id); d.ends.push([line[0], line[1], from], [line.at(-2), line.at(-1), to]);
+  }
+  divisions = [...by.values()].filter(d => d.miles >= SHORT).map(d => {
+    let far = -1, ends; for (const a of d.ends) for (const b of d.ends) { const m = Math.hypot(a[0] - b[0], a[1] - b[1]); if (m > far) { far = m; ends = [a[2], b[2]]; } }
+    return { ...d, rate: d.sum / d.miles * 100, trains: Math.round(d.run / d.miles), place: ends[0] === ends[1] ? ends[0] : ends.join(" to ") };
+  });
+  const enough = Math.max(least, Math.min(50, Math.max(0, ...divisions.map(d => d.trains)) * .01));
+  divisions = divisions.filter(d => d.trains >= enough).sort((a, b) => b.rate - a.rate);
+}
+const short = d => d.name ? d.name.replace(/ Subdivision$/, "") : d.place;
+const whole = d => d.name ? `the ${d.name} (${d.place})` : d.place;
+
+function apart(keys) { // How far a railroad's own lines differ, beside how far railroads do: {share, key, best, worst}.
+  const all = divisions.filter(d => keys.has(d.key)), mean = list => list.reduce((t, d) => t + d.rate * d.miles, 0) / list.reduce((t, d) => t + d.miles, 0), off = (list, from) => list.reduce((t, d) => t + d.miles * (d.rate - from) ** 2, 0);
+  const groups = [...keys].map(key => ({ key, list: all.filter(d => d.key === key) })).filter(g => g.list.length > 2);
+  if (all.length < 12 || groups.length < 3) return null;
+  const within = [...keys].reduce((t, key) => { const list = all.filter(d => d.key === key); return list.length ? t + off(list, mean(list)) : t; }, 0);
+  const most = groups.sort((a, b) => off(b.list, mean(b.list)) / b.list.reduce((t, d) => t + d.miles, 0) - off(a.list, mean(a.list)) / a.list.reduce((t, d) => t + d.miles, 0))[0];
+  return { share: 1 - within / off(all, mean(all)), key: most.key, worst: most.list[0], best: most.list.at(-1) };
 }
 
 function showOwners() {
   const sum = kind => { const all = [...held.values()].filter(h => own.owners[h.key].kind === kind), run = all.reduce((n, h) => n + h.run, 0); return run ? all.reduce((n, h) => n + h.lost, 0) / run * 100 : null; };
   const parts = [["the big freight railroads' track", sum("freight")], ["Amtrak's own", sum("amtrak")], ["lines run by states and commuter agencies", sum("public")]].filter(p => p[1] !== null).map(([on, v]) => `${v.toFixed(1)} on ${on}`);
   const said = parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts.at(-1) : parts[0];
-  $("owner-lead").textContent = said ? `For every 100 miles, ${whose("owner-filters")} lose ${said.replace(/^(\S+)/, "$1 minutes")}.` : held.size ? "" : "No trains match these filters.";
-  const listed = [...held.values()].filter(h => h.miles >= SHORT).sort((x, y) => y.miles - x.miles);
-  const rows = (ownList === "large" ? listed.slice(0, 7) : listed).sort((x, y) => per100(y) - per100(x)), top = Math.max(1, ...rows.map(per100));
+  const listed = [...held.values()].filter(h => h.miles >= SHORT).sort((x, y) => y.miles - x.miles), large = listed.slice(0, 7), lines = apart(new Set(large.map(h => h.key)));
+  $("owner-lead").textContent = (said ? `For every 100 miles, ${whose("owner-filters")} lose ${said.replace(/^(\S+)/, "$1 minutes")}.` : held.size ? "" : "No trains match these filters.")
+    + (lines && lines.share < .4 ? ` But the line matters more than the railroad: ${ownName(lines.key)} alone goes from ${lines.best.rate.toFixed(1)} on ${whole(lines.best)} to ${lines.worst.rate.toFixed(1)} on ${whole(lines.worst)}.` : "");
+  const rows = (ownList === "large" ? large : listed).sort((x, y) => per100(y) - per100(x)), theirs = new Map(rows.map(h => [h.key, divisions.filter(d => d.key === h.key)]));
+  $("owner-unit").textContent = ownList === "worst" ? "Minutes lost per 100 miles, running all of it" : "Minutes lost per 100 miles. Each dot is a subdivision, the line the average over all trains.";
+  const top = Math.max(1, ...rows.map(per100), ...[...theirs.values()].flat().map(d => d.rate)), at = v => `${v / top * 100}%`;
   if (ownList === "worst") listWorst(); else $("owner-rows").replaceChildren(...rows.map(h => {
-    const bar = el("span", { className: "bar" }); bar.style.background = `var(${ownInk(h.key)})`; bar.style.width = `${Math.max(1, per100(h) / top * 100)}%`;
-    const light = on => { ownOver = on ? { key: h.key } : null; ownerMap.draw(); };
+    const mine = theirs.get(h.key), strip = el("span", { className: "spread" }), light = on => { ownOver = on ? { key: h.key } : null; ownerMap.draw(); };
+    for (const d of [...mine].sort((a, b) => b.miles - a.miles)) { const dot = el("i"), size = 5 + Math.sqrt(d.miles) * .45; Object.assign(dot.style, { left: at(d.rate), width: size + "px", height: size + "px", background: `var(${ownInk(h.key)})` }); strip.append(dot); }
+    const mark = el("b"); mark.style.left = at(per100(h)); strip.append(mark);
     return el("li", {}, el("button", { type: "button", className: h.key === ownPicked ? "picked" : "", "data-key": h.key, onclick: () => pickOwner(h.key === ownPicked ? null : h.key), onpointerenter: () => light(true), onpointerleave: () => light(false) },
-      el("span", { className: "a", textContent: ownName(h.key) }), el("span", { className: "n", textContent: per100(h).toFixed(1) }), bar,
-      el("span", { className: "b", textContent: `${count(Math.round(h.miles), "mile")} of track, ${run(h.run)} miles run` })));
+      el("span", { className: "a", textContent: ownName(h.key) }), el("span", { className: "n", textContent: per100(h).toFixed(1) }), strip,
+      el("span", { className: "b", textContent: mine.length > 1 && per100(h) >= mine.at(-1).rate && per100(h) <= mine[0].rate ? `From ${mine.at(-1).rate.toFixed(1)} (${short(mine.at(-1))}) to ${mine[0].rate.toFixed(1)} (${short(mine[0])})` : `${count(Math.round(h.miles), "mile")} of track` })));
   }));
   if (!rows.length && ownList !== "worst") $("owner-rows").replaceChildren(el("li", { className: "empty", textContent: "No trains match these filters." }));
   $("owner-note").textContent = "This counts only the minutes lost, not those made up: what trains make up is mostly slack in the timetable, which sits near the big stations no matter who owns the track there. Waits at stations are left out. "
+    + (lines ? `Among the seven largest owners, who owns the track accounts for ${Math.round(lines.share * 100)}% of the differences between subdivisions. ` : "")
     + `Track counts for the owner it had in ${new Date(own.made * 1000).toLocaleDateString("en-US", { month: "long", year: "numeric" })}, by the US Bureau of Transportation Statistics, even if it was someone else's before.`;
   ownerMap.draw();
 }
 
-/* The slowest pieces of all, each way apart, and whose they are. */
 function listWorst() {
-  const all = [...ways.values()].map(w => ({ ...w, miles: net.piece.get(w.id).miles })), least = Math.max(10, Math.min(50, Math.max(0, ...all.map(w => w.n)) * .01)), rate = w => w.lost / w.n / w.miles * 100;
-  const rows = all.filter(w => w.miles >= LISTED && w.n >= least).sort((x, y) => rate(y) - rate(x)).slice(0, 40), top = Math.max(1, ...rows.map(rate));
-  $("owner-rows").replaceChildren(...rows.map(w => {
-    const key = own.main[w.id], bar = el("span", { className: "bar" }), light = on => { ownSpot = on ? w.id : null; ownerMap.draw(); };
-    bar.style.background = `var(${key ? ownInk(key) : "--own-other"})`; bar.style.width = `${Math.max(1, rate(w) / top * 100)}%`;
-    const names = [...new Set(own.lines.filter(s => s.piece === w.id).map(s => ownName(s.key)))];
-    return el("li", {}, el("button", { type: "button", onclick: () => pickOwner(key), onpointerenter: () => light(true), onpointerleave: () => light(false) },
-      el("span", { className: "a", textContent: inWords(w.id, w.way) }), el("span", { className: "n", textContent: rate(w).toFixed(1) }), bar,
-      el("span", { className: "b", textContent: `${key ? ownName(key) : names.join(" and ")}, ${count(w.n, "train")}` })));
+  const rows = divisions.slice(0, 40), top = Math.max(1, ...rows.map(d => d.rate));
+  $("owner-rows").replaceChildren(...rows.map(d => {
+    const bar = el("span", { className: "bar" }), light = on => { ownPart = on ? d.ids : null; ownerMap.draw(); };
+    bar.style.background = `var(${ownInk(d.key)})`; bar.style.width = `${Math.max(1, d.rate / top * 100)}%`;
+    return el("li", {}, el("button", { type: "button", onclick: () => pickOwner(d.key), onpointerenter: () => light(true), onpointerleave: () => light(false) },
+      el("span", { className: "a", textContent: d.name || d.place }), el("span", { className: "n", textContent: d.rate.toFixed(1) }), bar,
+      el("span", { className: "b", textContent: d.name ? `${ownName(d.key)}, ${d.place}` : ownName(d.key) })));
   }));
   if (!rows.length) $("owner-rows").replaceChildren(el("li", { className: "empty", textContent: "No trains match these filters." }));
 }
 
-/* One owner, opened up: month by month, the same routes here and on everyone else's track, and its worst pieces. */
+/* One owner, opened up: month by month, the same routes here and on everyone else's track, and its subdivisions. */
 async function pickOwner(key, quiet) {
   ownPicked = key; ownerMap.draw();
   for (const b of $("owner-rows").querySelectorAll("button")) b.classList.toggle("picked", b.dataset.key === key);
@@ -603,15 +644,16 @@ async function pickOwner(key, quiet) {
     const { months, routes } = await get("owner", { ...rest, owner: key });
     if (ownPicked !== key) return;
     const points = months.filter(m => m[1] >= 300).map(m => ({ key: m[0], value: m[2] / m[1] * 100, lines: [`${(m[2] / m[1] * 100).toFixed(1)} minutes lost per 100 miles`, `${run(m[1])} miles run`] }));
-    const table = (heads, rows) => el("table", {}, el("tr", {}, ...heads.map((t, i) => el("th", { className: i ? "r" : "", textContent: t }))), ...rows.map(r => el("tr", {}, ...r.map((t, i) => el("td", { className: i ? "r" : "", textContent: t })))));
+    const table = (heads, rows) => el("table", {}, el("tr", {}, ...heads.map((t, i) => el("th", { className: i ? "r" : "", textContent: t }))), ...rows.map(r => el("tr", {}, ...r.map((t, i) => el("td", { className: i ? "r" : "" }, t)))));
     const each = (lost, run, all) => run >= 300 && run >= all * .01 ? (lost / run * 100).toFixed(1) : "";
-    const least = Math.max(days ? 3 : 10, Math.min(50, Math.max(...h.places.map(p => p.n)) * .02));
-    const worst = h.places.filter(p => p.miles >= LISTED && p.n >= least).sort((x, y) => y.lost / y.n / y.miles - x.lost / x.n / x.miles).slice(0, 8);
+    const mine = divisions.filter(d => d.key === key), some = mine.length > 14 ? 12 : 14, others = mine.slice(some);
+    const lines = table(["Subdivision", "Trains", "Lost per 100 miles"], mine.slice(0, some).map(d => [el("span", {}, d.name || d.place, ...(d.name ? [el("small", { textContent: d.place })] : [])), d.trains.toLocaleString("en-US"), d.rate.toFixed(1)]));
+    if (others.length) lines.append(el("tr", {}, el("td", { textContent: `${others.length} others` }), el("td"), el("td", { className: "r", textContent: `${others.at(-1).rate.toFixed(1)} to ${others[0].rate.toFixed(1)}` })));
     box.replaceChildren(el("header", {}, el("h3", { textContent: ownName(key) }), el("button", { className: "plain", type: "button", textContent: "Close", onclick: () => pickOwner(null) })),
       ...(own.owners[key].note ? [el("p", { className: "lead", textContent: own.owners[key].note })] : []),
       el("div", { className: "ways" },
         el("div", {}, el("h4", { textContent: "Minutes lost per 100 miles, by month" + (days ? ", whole record" : "") }), columns(points, [0, Math.max(1, ...points.map(p => p.value))], ""),
-          el("h4", { textContent: "Worst pieces of track" }), table(["", "Trains", "Lost per 100 miles"], worst.map(p => [inWords(p.id, p.way), p.n.toLocaleString("en-US"), (p.lost / p.n / p.miles * 100).toFixed(1)]))),
+          ...(mine.length ? [el("h4", { textContent: "Its subdivisions" }), lines] : [])),
         el("div", {}, el("h4", { textContent: "The same routes on other owners' track" + (days ? ", whole record" : "") }), table(["Route", "Per 100 miles here", "Elsewhere"], routes.map(r => [r[0] || "Unnamed", each(r[2], r[1], r[1] + r[3]), each(r[4], r[3], r[1] + r[3])]).filter(r => r[1]).slice(0, 14)))));
     box.hidden = false;
     if (!quiet) box.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
